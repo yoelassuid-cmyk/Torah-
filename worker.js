@@ -1948,7 +1948,7 @@ const sortText = text => String(text).normalize("NFC")
   .replace(/(^|[\s\-])ט["'\u05f4\u05f3]*ז(?=$|[\s\-,.:])/g, "$1יו");
 const naturalCompare = (a, b) => naturalCollator.compare(sortText(a), sortText(b));
 const keyCompare = (a, b) => {
-  const x = a.split("/"), y = b.split("/");
+  const x = a.replace(/\.(?:mp3|mp4)$/i, "").split("/"), y = b.replace(/\.(?:mp3|mp4)$/i, "").split("/");
   for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return naturalCompare(x[i], y[i]);
   return x.length - y.length;
 };
