@@ -1941,7 +1941,9 @@ const clearCaches = () => { readerCache.client = null; planCache.clear(); folder
 const background = promise => { try { currentCtx?.waitUntil(promise.catch(() => {})); } catch {} };
 // Natural ordering: numbers compare as numbers (3 before 22) and the Hebrew numerals 15 and 16 (טו / טז) sort as יה / יו.
 const naturalCollator = new Intl.Collator("he", {numeric: true});
+// "אחרי שיעור ה" (after lesson ה) is placed right after lesson ה.
 const sortText = text => String(text).normalize("NFC")
+  .replace(/^(?:[^\/]*\/)*אחרי\s+שיעור\s+([\u05d0-\u05ea]{1,3}|\d+)/, "$1 תתת אחרי שיעור $1")
   .replace(/(^|[\s\-])ט["'\u05f4\u05f3]*ו(?=$|[\s\-,.:])/g, "$1יה")
   .replace(/(^|[\s\-])ט["'\u05f4\u05f3]*ז(?=$|[\s\-,.:])/g, "$1יו");
 const naturalCompare = (a, b) => naturalCollator.compare(sortText(a), sortText(b));
