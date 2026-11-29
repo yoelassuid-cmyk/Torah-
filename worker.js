@@ -1975,9 +1975,11 @@ async function rebuildCatalogue(env, folder, storage) {
   const {courses, notes} = await planImport(folder, storage);
   const rows = courses.map(course => [course.code, course.title, JSON.stringify(course.trail ?? []), course.solo ? 1 : 0, course.folder, course.audio?.key ?? null, course.audio?.etag ?? null, course.video?.key ?? null, course.video?.etag ?? null, (course.videos?.length ?? 0) > 1 ? JSON.stringify(course.videos.slice(1).map(item => ({key: item.key, id: item.etag}))) : null]);
   const sig = await hash(JSON.stringify(rows) + JSON.stringify(notes.slice(0, 200)));
-  const current = await env.DB.prepare("SELECT sig FROM catalogue_meta WHERE folder = ?").bind(folder).first();
+  const current = await env.DB.prepare("SELECT sig, gen FROM catalogue_meta WHERE folder = ?").bind(folder).first();
   const value = {courses, notes};
-  if (current?.sig === sig) {
+  // Unchanged only if the stored rows are really there (two overlapping rebuilds could have wiped them).
+  const stored = current?.sig === sig ? (await env.DB.prepare("SELECT count(*) n FROM catalogue WHERE folder = ? AND gen = ?").bind(folder, current.gen).first())?.n : -1;
+  if (current?.sig === sig && stored === rows.length) {
     await env.DB.prepare("UPDATE catalogue_meta SET updated = ? WHERE folder = ?").bind(Date.now(), folder).run();
     planCache.set(folder, {at: Date.now(), value});
     return value;
@@ -1992,7 +1994,8 @@ async function rebuildCatalogue(env, folder, storage) {
   for (let start = 0; start < statements.length; start += 80) await env.DB.batch(statements.slice(start, start + 80));
   await env.DB.prepare("INSERT INTO catalogue_meta (folder, gen, updated, count, notes, sig) VALUES (?,?,?,?,?,?) ON CONFLICT(folder) DO UPDATE SET gen = excluded.gen, updated = excluded.updated, count = excluded.count, notes = excluded.notes, sig = excluded.sig")
     .bind(folder, gen, Date.now(), courses.length, JSON.stringify(notes.slice(0, 200)), sig).run();
-  await env.DB.prepare("DELETE FROM catalogue WHERE folder = ? AND gen <> ?").bind(folder, gen).run();
+  // Only older generations are removed, so a rebuild that finishes late never deletes a newer one.
+  await env.DB.prepare("DELETE FROM catalogue WHERE folder = ? AND gen < ?").bind(folder, gen).run();
   planCache.set(folder, {at: Date.now(), value});
   return value;
 }
