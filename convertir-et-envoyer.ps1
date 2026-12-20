@@ -14,6 +14,7 @@ param(
     [string]$Bucket = "essaicours",
     [int]$Crf = 24,
     [switch]$Gpu,
+    [switch]$Qsv,
     [switch]$Ecraser
 )
 
@@ -54,9 +55,16 @@ foreach ($f in $fichiers) {
     }
 
     Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
-    if ($Gpu) { $video = @("-c:v", "h264_nvenc", "-preset", "p5", "-cq", "$Crf", "-b:v", "0") }
-    else      { $video = @("-c:v", "libx264", "-preset", "medium", "-crf", "$Crf") }
-    & ffmpeg -nostdin -loglevel error -y -i $f.FullName -vf "bwdif=mode=send_frame" @video -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart -f mp4 $tmp
+    $x264 = @("-c:v", "libx264", "-preset", "medium", "-crf", "$Crf", "-pix_fmt", "yuv420p")
+    if ($Qsv)     { $video = @("-c:v", "h264_qsv", "-global_quality", "$Crf") }
+    elseif ($Gpu) { $video = @("-c:v", "h264_nvenc", "-preset", "p5", "-cq", "$Crf", "-b:v", "0", "-pix_fmt", "yuv420p") }
+    else          { $video = $x264 }
+    & ffmpeg -nostdin -loglevel error -y -i $f.FullName -vf "bwdif=mode=send_frame" @video -c:a aac -b:a 160k -movflags +faststart -f mp4 $tmp
+    if (($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmp)) -and ($Qsv -or $Gpu)) {
+        Write-Host "   Echec de l'encodage materiel, nouvel essai avec le processeur..." -ForegroundColor Yellow
+        Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
+        & ffmpeg -nostdin -loglevel error -y -i $f.FullName -vf "bwdif=mode=send_frame" @x264 -c:a aac -b:a 160k -movflags +faststart -f mp4 $tmp
+    }
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmp)) { $erreurs += $f.FullName; continue }
 
     & rclone copyto $tmp $cible @rcloneOpts
