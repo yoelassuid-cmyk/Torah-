@@ -1,4 +1,4 @@
-# Extrait le MP3 de chaque MP4 d'un dossier (sous-dossiers inclus).
+﻿# Extrait le MP3 de chaque MP4 d'un dossier (sous-dossiers inclus).
 # Le MP3 est créé à côté du MP4, avec le même nom (le site les associe ainsi).
 # Les MP3 déjà existants sont ignorés : on peut relancer sans risque.
 #
