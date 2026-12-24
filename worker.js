@@ -964,6 +964,15 @@ async function backblazeFolders(storage) {
 const folderIcon = '<span class="folder-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>';
 
 const isBatchId = part => /^[a-f0-9-]{36}$/.test(part);
+const FINAL_LETTERS = {"ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ"};
+const searchNorm = text => String(text ?? "").normalize("NFC").toLowerCase().replace(/[\u0591-\u05c7]/g, "").replace(/[ךםןףץ]/g, c => FINAL_LETTERS[c]).replace(/["'`´״׳’‘“”]/g, "").replace(/[\p{P}\p{S}_]+/gu, " ").replace(/\s+/g, " ").trim();
+const searchLoose = text => text.replace(/[וי]/g, "");
+const searchPrepare = text => { const strict = searchNorm(text); return {strict, loose: searchLoose(strict)}; };
+const searchTokens = query => searchNorm(query).split(" ").filter(Boolean).map(strict => ({strict, loose: searchLoose(strict) || strict}));
+const searchHit = (tokens, hay) => tokens.length > 0 && tokens.every(t => hay.strict.includes(t.strict) || hay.loose.includes(t.loose));
+const searchExact = (tokens, hay) => tokens.length > 0 && tokens.every(t => hay.strict.includes(t.strict));
+const searchCache = new WeakMap();
+const searchTitle = course => { let hay = searchCache.get(course); if (!hay) { hay = searchPrepare(course.title); searchCache.set(course, hay); } return hay; };
 const courseTrail = course => course.trail ?? course.folder.split("/").slice(1).filter(part => !isBatchId(part));
 const parsePath = value => String(value ?? "").split("/").filter(part => part && part !== "." && part !== "..").slice(0, 12);
 const samePrefix = (trail, path) => path.every((part, index) => trail[index] === part);
@@ -2223,7 +2232,7 @@ async function b2Catalogue(request, env, url) {
   const query = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
   const path = parsePath(url.searchParams.get("path"));
   const folders = (await knownFolders(env)).filter(folder => rules.has(folder));
-  const searchForm = (withSelect) => `<form method="get" role="search" class="searchbar${withSelect ? " with-select" : ""}"><label>חיפוש שיעור<input type="search" name="q" maxlength="120" placeholder="שם השיעור" value="${esc(query)}"></label>${withSelect
+  const searchForm = (withSelect) => `<form method="get" role="search" class="searchbar${withSelect ? " with-select" : ""}"><label>חיפוש<input type="search" name="q" maxlength="120" placeholder="שם שיעור, נושא או תיקייה" value="${esc(query)}"></label>${withSelect
     ? `<label>קטגוריה<select name="folder"><option value="">כל הקטגוריות</option>${folders.map(folder => `<option value="${esc(folder)}"${folder === category ? " selected" : ""}>${esc(folder)}</option>`).join("")}</select></label>`
     : ""}${category && path.length ? `<input type="hidden" name="path" value="${esc(path.join("/"))}">` : ""}<button class="button gold">חיפוש</button></form>`;
   if (!category && !query) {
@@ -2247,6 +2256,8 @@ async function b2Catalogue(request, env, url) {
   const browsing = Boolean(category) && !query;
   let rows = [];
   let subCards = "";
+  const scored = [];
+  const matchedFolders = new Map();
   for (const folder of category ? [category] : folders) {
     if (!category && !await open(folder)) continue;
     const found = (await getPlan(env, folder)).courses.filter(course => !hidden.has(JSON.stringify([folder, course.code])));
@@ -2256,10 +2267,33 @@ async function b2Catalogue(request, env, url) {
       rows = inside.map(course => lessonRow(folder, course, ""));
       subCards = subs.map(([name, count]) => `<li><a class="folder-card" href="${esc(navLink(folder, [...path, name]))}">${folderIcon}<span class="folder-name">${esc(name)}</span><span class="badge muted">${count}</span><span class="folder-arrow" aria-hidden="true">‹</span></a></li>`).join("");
     } else {
+      const tokens = searchTokens(query);
+      const folderHay = searchPrepare(folder);
+      if (!category && searchHit(tokens, folderHay)) matchedFolders.set(folder, {path: [], count: found.length, score: 0});
       for (const course of found) {
-        if (samePrefix(courseTrail(course), category ? path : []) && course.title.toLowerCase().includes(query.toLowerCase())) rows.push(lessonRow(folder, course, [folder, ...courseTrail(course)].join(" › ")));
+        const trail = courseTrail(course);
+        if (!samePrefix(trail, category ? path : [])) continue;
+        const titleHay = searchTitle(course);
+        const fullHay = searchPrepare([folder, ...trail].join(" "));
+        const combined = {strict: titleHay.strict + " " + fullHay.strict, loose: titleHay.loose + " " + fullHay.loose};
+        if (searchHit(tokens, combined)) {
+          const score = searchExact(tokens, titleHay) ? 0 : searchHit(tokens, titleHay) ? 1 : 2;
+          scored.push({score, row: lessonRow(folder, course, [folder, ...trail].join(" › "))});
+        }
+        for (let depth = (category ? path.length : 0) + 1; depth <= trail.length; depth++) {
+          if (!searchHit(tokens, searchPrepare(trail[depth - 1]))) continue;
+          const key = folder + "|" + trail.slice(0, depth).join("/");
+          const entry = matchedFolders.get(key) ?? {folder, path: trail.slice(0, depth), count: 0, score: depth};
+          entry.count++; matchedFolders.set(key, entry);
+        }
       }
     }
+  }
+  if (!browsing) {
+    scored.sort((a, b) => a.score - b.score);
+    rows = scored.map(item => item.row);
+    const cards = [...matchedFolders.entries()].map(([key, entry]) => ({folder: entry.folder ?? key, ...entry})).sort((a, b) => a.score - b.score || b.count - a.count).slice(0, 12);
+    subCards = cards.map(entry => `<li><a class="folder-card" href="${esc(entry.path.length ? navLink(entry.folder, entry.path) : backblazeCourseLink(entry.folder))}">${folderIcon}<span class="folder-name">${esc(entry.path.length ? entry.path.join(" › ") : entry.folder)}</span><span class="badge muted">${entry.count}</span><span class="folder-arrow" aria-hidden="true">‹</span></a></li>`).join("");
   }
   const perPage = 30;
   const pageCount = Math.max(1, Math.ceil(rows.length / perPage));
@@ -2280,7 +2314,7 @@ async function b2Catalogue(request, env, url) {
     (subCards ? `<h2 style="margin-block-start:8px">תיקיות</h2><ul class="folder-grid" style="margin-block-end:26px">${subCards}</ul>` : "") +
     ((rows.length || !subCards) ? `<div class="section-top"><h2 style="margin:0">${query ? "תוצאות חיפוש" : "שיעורים"}</h2><p>${rows.length} שיעורים</p></div>` : "") +
     (rows.length ? `<ul class="lesson-list">${rows.slice((page - 1) * perPage, page * perPage).join("")}</ul>`
-      : subCards ? "" : `<div class="panel empty-state"><p>${query ? "לא נמצאו שיעורים. נסו לשנות את החיפוש." : "עדיין אין שיעורים בקטגוריה זו."}</p></div>`) + pager);
+      : subCards ? "" : `<div class="panel empty-state"><p>${query ? "לא נמצאו תוצאות. נסו פחות מילים או איות אחר." : "עדיין אין שיעורים בקטגוריה זו."}</p></div>`) + pager);
 }
 
 export default {
