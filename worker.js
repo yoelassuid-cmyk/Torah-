@@ -330,7 +330,7 @@ let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
   await env.DB.batch([
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS category_access (folder TEXT PRIMARY KEY, mode TEXT NOT NULL, code_hash TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS category_access (folder TEXT PRIMARY KEY, mode TEXT NOT NULL, code_hash TEXT, code_enc TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS catalogue (folder TEXT NOT NULL, gen TEXT NOT NULL, code TEXT NOT NULL, title TEXT NOT NULL, trail TEXT NOT NULL, solo INTEGER NOT NULL DEFAULT 0, dir TEXT NOT NULL, audio_key TEXT, audio_id TEXT, video_key TEXT, video_id TEXT, video_extra TEXT, PRIMARY KEY (folder, gen, code))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS catalogue_meta (folder TEXT PRIMARY KEY, gen TEXT NOT NULL, updated INTEGER NOT NULL, count INTEGER NOT NULL, notes TEXT NOT NULL DEFAULT '[]', sig TEXT NOT NULL DEFAULT '')"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS catalogue_state (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
@@ -339,15 +339,31 @@ async function ensureSchema(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS category_attempts (k TEXT PRIMARY KEY, period INTEGER NOT NULL, tries INTEGER NOT NULL)")
   ]);
   try { await env.DB.prepare("ALTER TABLE catalogue ADD COLUMN video_extra TEXT").run(); } catch {}
+  try { await env.DB.prepare("ALTER TABLE category_access ADD COLUMN code_enc TEXT").run(); } catch {}
   schemaReady = true;
 }
 
 async function accessRules(env) {
-  const {results} = await env.DB.prepare("SELECT folder, mode, code_hash FROM category_access").all();
+  const {results} = await env.DB.prepare("SELECT folder, mode, code_hash, code_enc FROM category_access").all();
   return new Map(results.map(row => [row.folder, row]));
 }
 
 const categoryHash = (folder, code) => gateSignature(`category:${folder}:${code}`);
+// The code is also kept encrypted (AES-GCM, key derived from the site secret) so the admin can read it back.
+const codeKey = async () => crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", encode.encode("category-code:" + gateKey)), "AES-GCM", false, ["encrypt", "decrypt"]);
+async function encryptCode(code) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await crypto.subtle.encrypt({name: "AES-GCM", iv}, await codeKey(), encode.encode(code)));
+  const out = new Uint8Array(12 + data.length); out.set(iv); out.set(data, 12);
+  return btoa(String.fromCharCode(...out));
+}
+async function decryptCode(text) {
+  if (!text) return "";
+  try {
+    const bytes = Uint8Array.from(atob(text), char => char.charCodeAt(0));
+    return new TextDecoder().decode(await crypto.subtle.decrypt({name: "AES-GCM", iv: bytes.slice(0, 12)}, await codeKey(), bytes.slice(12)));
+  } catch { return ""; }
+}
 const categoryCookieName = async folder => "__Host-ot_c_" + (await hash(folder)).slice(0, 16);
 
 async function categoryOpen(request, origin, rule, folder) {
@@ -401,13 +417,14 @@ async function saveCategoryAccess(request, env) {
   if (!folder || folder === "." || folder === ".." || folder.length > 120 || /[/\\\x00-\x1f\x7f]/.test(folder)) return bad("שם הקטגוריה אינו תקין.");
   if (mode !== "public" && mode !== "code") return bad("יש לבחור ציבורית או מוגנת בקוד.");
   if (code && !/^\S{4,12}$/.test(code)) return bad("הקוד חייב להכיל 4 עד 12 תווים, בלי רווחים.");
-  const current = await env.DB.prepare("SELECT code_hash FROM category_access WHERE folder = ?").bind(folder).first();
-  let codeHash = null;
+  const current = await env.DB.prepare("SELECT code_hash, code_enc FROM category_access WHERE folder = ?").bind(folder).first();
+  let codeHash = null, codeEnc = null;
   if (mode === "code") {
     codeHash = code ? await categoryHash(folder, code) : current?.code_hash ?? null;
+    codeEnc = code ? await encryptCode(code) : current?.code_enc ?? null;
     if (!codeHash) return bad("יש להגדיר קוד לקטגוריה מוגנת.");
   }
-  await env.DB.prepare("INSERT INTO category_access (folder, mode, code_hash) VALUES (?,?,?) ON CONFLICT(folder) DO UPDATE SET mode=excluded.mode, code_hash=excluded.code_hash").bind(folder, mode, codeHash).run();
+  await env.DB.prepare("INSERT INTO category_access (folder, mode, code_hash, code_enc) VALUES (?,?,?,?) ON CONFLICT(folder) DO UPDATE SET mode=excluded.mode, code_hash=excluded.code_hash, code_enc=excluded.code_enc").bind(folder, mode, codeHash, codeEnc).run();
   return redirect(adminHref({folder, saved: 1}));
 }
 
@@ -416,12 +433,13 @@ function accessStatus(rule) {
     : rule.mode === "public" ? ["ציבורית", "ok", "ציבורית: פתוחה לכולם"] : ["בקוד", "", "מוגנת בקוד"];
 }
 
-function accessPanel(folder, rule) {
+function accessPanel(folder, rule, shownCode = "") {
   const mode = rule?.mode ?? "";
   return `<details class="help"${rule ? "" : " open"}><summary>גישה לקטגוריה · ${accessStatus(rule)[2]}</summary>
     <form class="form-grid" method="post" action="/admin/category-access" style="margin-block-start:14px"><input type="hidden" name="folder" value="${esc(folder)}">
     <label class="check"><input type="radio" name="mode" value="public"${mode === "public" ? " checked" : ""} required> ציבורית (פתוחה לכולם)</label>
     <label class="check"><input type="radio" name="mode" value="code"${mode === "code" ? " checked" : ""}> מוגנת בקוד</label>
+    ${rule?.mode === "code" ? (shownCode ? `<p class="notice info" style="margin:0">הקוד הנוכחי: <strong dir="ltr" style="user-select:all;font-size:1.15rem;letter-spacing:.08em">${esc(shownCode)}</strong></p>` : '<p class="notice info" style="margin:0">הקוד נשמר לפני העדכון ולכן אי אפשר להציג אותו. הגדירו קוד חדש כדי לראות אותו כאן.</p>') : ""}
     <label>קוד לקטגוריה (4 עד 12 תווים)<input name="code" maxlength="12" dir="ltr" autocomplete="off" placeholder="${rule?.mode === "code" ? "השאירו ריק כדי לשמור את הקוד הנוכחי" : ""}"></label>
     <button class="button gold">שמירה</button></form></details>`;
 }
@@ -1872,6 +1890,7 @@ async function backblazeAdmin(env, url) {
   try {
     const storage = await backblaze(env);
     const rules = await accessRules(env);
+    const shownCode = await decryptCode(rules.get(current)?.code_enc);
     const known = [...new Set([...await backblazeFolders(storage), ...rules.keys()])].sort((a, b) => a.localeCompare(b, "he"));
     if (!known.includes(current)) {
       const allUpdated = Number((await env.DB.prepare("SELECT v FROM catalogue_state WHERE k = 'all_updated'").first())?.v ?? 0);
@@ -1907,7 +1926,7 @@ async function backblazeAdmin(env, url) {
     const pager = pages > 1 ? `<nav class="pagination" aria-label="עמודים">${page > 1 ? `<a class="button" href="${pageHref(page - 1)}">‹ הקודם</a>` : ""}<span style="align-self:center;color:var(--muted)">עמוד ${page} מתוך ${pages}</span>${page < pages ? `<a class="button" href="${pageHref(page + 1)}">הבא ›</a>` : ""}</nav>` : "";
     const chip = (label, params, active) => `<a href="${esc(adminHref({folder: current, path: path.join("/"), ...params}))}"${active ? ' aria-current="true"' : ""}>${label}</a>`;
     const unset = rules.has(current) ? "" : notice("הקטגוריה הזו מוסתרת מהאתר. בחרו ״ציבורית״ או ״מוגנת בקוד״ ולחצו ״שמירה״ כדי שהשיעורים יופיעו.", "error");
-    return layout(path.length ? path[path.length - 1] : current, flash + unset + actions.replace('/admin?add=1', esc(adminHref({add: 1, folder: current, path: path.join("/")}))).replace('/admin?add=multi', esc(adminHref({add: "multi", folder: current, path: path.join("/")}))) + (path.length ? "" : accessPanel(current, rules.get(current))) + `
+    return layout(path.length ? path[path.length - 1] : current, flash + unset + actions.replace('/admin?add=1', esc(adminHref({add: 1, folder: current, path: path.join("/")}))).replace('/admin?add=multi', esc(adminHref({add: "multi", folder: current, path: path.join("/")}))) + (path.length ? "" : accessPanel(current, rules.get(current), shownCode)) + `
       <div class="stats"><div class="stat"><b>${all.length}</b><span>שיעורים מפורסמים</span></div><div class="stat"><b>${mp3Only}</b><span>MP3 בלבד</span></div><div class="stat"><b>${mp4Only}</b><span>MP4 בלבד</span></div><div class="stat"><b>${hidden.length}</b><span>מוסתרים</span></div></div>
       <form method="post" action="/admin/catalogue-refresh" class="refresh-line"><input type="hidden" name="folder" value="${esc(current)}"><span>הקטלוג ${refreshedAt ? "עודכן " + agoText(refreshedAt) : "טרם עודכן"}</span><button class="button small">↻ עדכון</button></form>
       <form method="get" action="/admin" class="searchbar"><input type="hidden" name="folder" value="${esc(current)}">${path.length ? `<input type="hidden" name="path" value="${esc(path.join("/"))}">` : ""}${only ? `<input type="hidden" name="only" value="${only}">` : ""}<label>חיפוש בקטגוריה<input type="search" name="q" value="${esc(q)}" maxlength="120" placeholder="שם השיעור"></label><button class="button gold">חיפוש</button></form>
