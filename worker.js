@@ -234,9 +234,66 @@ details.help ol { color: var(--muted); padding-inline-start: 22px; margin: 12px 
   .brand { font-size: 1.3rem; }
   .player-card { padding: 14px; }
 }
+/* ===== Thème professionnel ===== */
+:root {
+  --bg: #0a1220; --bg2: #101c30; --surface: #111f33; --surface2: #172a44; --line: #25395a;
+  --text: #f3eee3; --muted: #a9b8ca; --gold: #c8a15a; --gold2: #e8cd93;
+  --display: "Noto Serif Hebrew","Frank Ruhl Libre","David Libre",David,"Times New Roman",Georgia,serif;
+  --radius: 16px; --shadow: 0 14px 34px rgba(3,8,18,.5);
+}
+body { background: radial-gradient(900px 420px at 50% -120px, rgba(200,161,90,.11), transparent 70%), linear-gradient(180deg,#0c1628 0,var(--bg) 520px), var(--bg); }
+h1,h2,h3 { letter-spacing: .005em; }
+.header { background: rgba(9,16,29,.88); backdrop-filter: blur(12px); border-bottom: 1px solid rgba(200,161,90,.28); }
+.brand { font-size: 1.3rem; letter-spacing: .01em; }
+.brand::before { content: ""; width: 9px; height: 9px; transform: rotate(45deg); background: var(--gold); border-radius: 1px; flex: none; }
+.nav-link { border-radius: 999px; }
+.nav-link:hover { background: rgba(200,161,90,.12); color: var(--gold2); }
+.page-main { padding-block: 32px 64px; }
+
+.hero { position: relative; max-width: none; margin-block: 4px 40px; padding: clamp(30px,6vw,68px) clamp(18px,5vw,56px); border: 1px solid rgba(200,161,90,.3); border-radius: 24px; background: linear-gradient(140deg, rgba(25,45,74,.95), rgba(12,22,40,.98)); box-shadow: var(--shadow); overflow: hidden; text-align: center; }
+.hero::before { content: ""; position: absolute; inset: 0; background: radial-gradient(620px 240px at 50% 0, rgba(232,205,147,.16), transparent 70%); pointer-events: none; }
+.hero::after { content: ""; position: absolute; inset-inline: 18%; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(232,205,147,.6), transparent); }
+.hero > * { position: relative; }
+.hero .eyebrow { display: inline-block; margin: 0 0 16px; padding: 5px 18px; border: 1px solid rgba(200,161,90,.5); border-radius: 999px; color: var(--gold2); font-size: .98rem; font-weight: 600; letter-spacing: .04em; background: rgba(200,161,90,.08); }
+.hero h1 { font-size: clamp(2.2rem,7.5vw,3.8rem); margin-bottom: 14px; }
+.hero h1 strong { color: var(--gold2); }
+.hero .lead { max-width: 560px; margin: 0 auto 28px; font-size: 1.12rem; }
+.hero .searchbar { max-width: 600px; margin: 0 auto; text-align: start; }
+.hero .searchbar label { font-size: .85rem; }
+
+.section-head { display: flex; align-items: center; gap: 16px; margin: 6px 0 20px; }
+.section-head h2 { margin: 0; font-size: 1.4rem; }
+.section-head::after { content: ""; flex: 1; height: 1px; background: linear-gradient(to left, var(--line), transparent); }
+
+.folder-grid { gap: 16px; }
+.folder-card { min-height: 98px; padding: 18px 20px; background: linear-gradient(180deg, var(--surface2), var(--surface)); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 2px 0 rgba(0,0,0,.2); transition: transform .15s, border-color .15s, box-shadow .15s, background .15s; }
+.folder-card:hover { transform: translateY(-3px); border-color: rgba(200,161,90,.75); background: linear-gradient(180deg,#1c3453,var(--surface2)); box-shadow: var(--shadow); }
+.folder-icon { width: 48px; height: 48px; border-radius: 14px; background: rgba(200,161,90,.12); border: 1px solid rgba(200,161,90,.28); color: var(--gold2); }
+.folder-arrow { opacity: .55; transition: transform .15s, opacity .15s; }
+.folder-card:hover .folder-arrow { opacity: 1; transform: translateX(-4px); }
+
+.lesson-card { background: linear-gradient(180deg, var(--surface2), var(--surface)); border-radius: var(--radius); transition: border-color .15s, box-shadow .15s; }
+a.lesson-card:hover { box-shadow: var(--shadow); }
+.panel, .player-card { border-radius: var(--radius); box-shadow: 0 6px 20px rgba(3,8,18,.28); }
+.button.gold { background: linear-gradient(145deg, #edd39a, #c29a52); color: #1a2230; border: 0; box-shadow: 0 6px 16px rgba(200,161,90,.22); }
+.button.gold:hover { filter: brightness(1.06); }
+input, select { background: #0c1829; border-color: #2a4062; }
+input:focus, select:focus { border-color: var(--gold); outline: none; box-shadow: 0 0 0 3px rgba(200,161,90,.25); }
+
+.site-footer { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 28px; border-top: 1px solid rgba(200,161,90,.25); padding-block: 30px 40px; }
+.site-footer strong { font: 700 1.15rem var(--display); color: var(--gold2); }
+.site-footer span { color: var(--muted); }
+
+@media (max-width: 680px) {
+  .hero { margin-block: 0 30px; border-radius: 20px; }
+  .hero .lead { font-size: 1.02rem; margin-bottom: 22px; }
+  .folder-card { min-height: 84px; padding: 14px 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
 `;
 
-const siteFooter = `<footer class="shell site-footer">${siteName} · הרב נתן רוטמן</footer>`;
+const siteFooter = `<footer class="shell site-footer"><strong>${siteName}</strong><span>הרב נתן רוטמן</span></footer>`;
 
 const security = {
   "Cache-Control": "private, no-store",
@@ -2156,7 +2213,7 @@ async function b2Catalogue(request, env, url) {
       const locked = rules.get(folder).mode === "code" && !await open(folder);
       cards += `<li><a class="folder-card" href="${esc(backblazeCourseLink(folder))}">${folderIcon}<span class="folder-name">${esc(folder)}</span>${locked ? '<span class="badge muted">בקוד</span>' : ""}<span aria-hidden="true" class="folder-arrow">‹</span></a></li>`;
     }
-    return layout(siteName, `<section class="hero"><h1>שיעורי<strong>דעת ויראת השם</strong></h1><p>צפייה, האזנה והורדה של השיעורים, מסודרים לפי נושאים.</p></section>${searchForm(false)}<h2 style="margin-block-start:8px">נושאים</h2>` + (cards
+    return layout(siteName, `<section class="hero"><p class="eyebrow">הרב נתן רוטמן</p><h1>שיעורי<strong>דעת ויראת השם</strong></h1><p class="lead">צפייה, האזנה והורדה של השיעורים, מסודרים לפי נושאים.</p>${searchForm(false)}</section><div class="section-head"><h2>נושאים</h2></div>` + (cards
       ? `<ul class="folder-grid">${cards}</ul>`
       : '<div class="panel empty-state"><p>עדיין אין קטגוריות בספרייה.</p></div>'), 200, {heading: false});
   }
