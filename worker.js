@@ -5,6 +5,7 @@ const adminCookie = "__Host-or_torah_admin";
 const gateLifetime = 7 * 86400;
 const accessEmail = "Yoelassuid@gmail.com";
 const siteName = "שיעורי דעת ויראת השם";
+const siteDescription = "שיעורי דעת ויראת השם של הרב נתן רוטמן: צפייה, האזנה והורדה של שיעורי תורה, מחשבה, הלכה ומוסר, מסודרים לפי נושאים. Rav Natan Rotman - Torah lessons, audio and video.";
 const mailLink = `mailto:${accessEmail}?subject=${encodeURIComponent("בקשת גישה ל" + siteName)}`;
 
 const siteStyles = `
@@ -379,7 +380,7 @@ function layout(title, content, status = 200, opts = {}) {
   const heading = opts.heading === false ? "" : `<h1>${esc(title)}</h1>`;
   const backLink = opts.admin && opts.before === undefined && title !== "ניהול הספרייה"
     ? '<p class="back-row"><a class="button small" href="/admin">← חזרה לניהול</a></p>' : "";
-  return new Response(`<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title === siteName ? title : title + " | " + siteName)}</title><link rel="stylesheet" href="/style.css"></head><body><header class="header"><div class="shell nav">${brandHtml}<nav class="nav-links" aria-label="ניווט ראשי">${nav}</nav></div></header><main class="shell page-main">${opts.before ?? backLink}${heading}${content}</main>${siteFooter}${script}</body></html>`,
+  return new Response(`<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title === siteName ? siteName + " | הרב נתן רוטמן" : title + " | " + siteName)}</title><meta name="description" content="${esc(siteDescription)}"><link rel="stylesheet" href="/style.css"></head><body><header class="header"><div class="shell nav">${brandHtml}<nav class="nav-links" aria-label="ניווט ראשי">${nav}</nav></div></header><main class="shell page-main">${opts.before ?? backLink}${heading}${content}</main>${siteFooter}${script}</body></html>`,
   {status,headers:{...security,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; style-src 'self' 'unsafe-inline'; media-src 'self'; img-src 'self' data: blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" + (opts.script ? "; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://*.backblaze.com https://*.backblazeb2.com" : "")}});
 }
 
